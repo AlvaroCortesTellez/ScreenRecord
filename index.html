@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grabador de pantalla</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1d2026; --line: #2d323b; --txt: #e8eaee;
+    --muted: #8d95a3; --acc: #4f8cff; --rec: #ef4444; --ok: #22c55e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--txt); font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 0 0 12px; }
+  p.sub { color: var(--muted); margin: 0 0 20px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+  label { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
+  select, button { font: inherit; }
+  select { background: var(--bg); color: var(--txt); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+  button { background: var(--acc); color: #fff; border: 0; border-radius: 8px; padding: 9px 14px; cursor: pointer; }
+  button.sec { background: #2a2f38; color: var(--txt); }
+  button.rec { background: var(--rec); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  #preview { width: 100%; max-height: 460px; background: #000; border-radius: 10px; display: block; }
+  #status { color: var(--muted); min-height: 22px; margin-top: 10px; }
+  #timer { font-variant-numeric: tabular-nums; font-size: 20px; }
+  #timer.on { color: var(--rec); }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); margin-right: 6px; }
+  .dot.on { background: var(--rec); animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li.item { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+  li.item:first-child { border-top: 0; }
+  li.item .name { flex: 1 1 220px; word-break: break-all; }
+  a.dl { background: var(--ok); color: #fff; text-decoration: none; padding: 6px 12px; border-radius: 8px; }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+  .shot { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+  .shot img { width: 100%; border-radius: 6px; display: block; }
+  .shot a { display: block; text-align: center; margin-top: 8px; }
+  .empty { color: var(--muted); }
+  #overlay { position: fixed; inset: 0; background: rgba(0,0,0,.88); z-index: 99; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+  #overlay.on { display: flex; }
+  #overlay .hint { color: #fff; }
+  #stage { position: relative; touch-action: none; cursor: crosshair; }
+  #stage canvas { display: block; }
+  #sel { position: absolute; border: 2px dashed #fff; background: rgba(79,140,255,.25); display: none; pointer-events: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Grabador de pantalla</h1>
+  <p class="sub">Graba pantalla y audio, descarga en MP4 y WebM, y toma capturas completas o por región en PNG o JPG. Todo ocurre en tu navegador.</p>
+
+  <section class="panel">
+    <h2>1. Opciones</h2>
+    <div class="row">
+      <label><input type="checkbox" id="optSys" checked> Audio del sistema / pestaña</label>
+      <label><input type="checkbox" id="optMic"> Micrófono</label>
+      <label>Formato de video
+        <select id="optFmt">
+          <option value="mp4">MP4</option>
+          <option value="webm">WebM (web)</option>
+          <option value="both">Ambos (MP4 + WebM)</option>
+        </select>
+      </label>
+      <label>Calidad
+        <select id="optQ">
+          <option value="2500000">Baja (2.5 Mbps)</option>
+          <option value="5000000" selected>Media (5 Mbps)</option>
+          <option value="10000000">Alta (10 Mbps)</option>
+        </select>
+      </label>
+      <label>FPS
+        <select id="optFps"><option>15</option><option>24</option><option selected>30</option><option>60</option></select>
+      </label>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>2. Vista previa y grabación</h2>
+    <video id="preview" autoplay muted playsinline></video>
+    <div class="row" style="margin-top:12px">
+      <button id="btnShare">Elegir pantalla</button>
+      <button id="btnRec" class="rec" disabled>Grabar</button>
+      <button id="btnPause" class="sec" disabled>Pausar</button>
+      <button id="btnStop" class="sec" disabled>Detener</button>
+      <span><span class="dot" id="dot"></span><span id="timer">00:00</span></span>
+    </div>
+    <div id="status"></div>
+  </section>
+
+  <section class="panel">
+    <h2>3. Capturas</h2>
+    <div class="row">
+      <label>Formato de imagen
+        <select id="imgFmt"><option value="png">PNG</option><option value="jpg">JPG</option></select>
+      </label>
+      <button id="btnShot" class="sec" disabled>Captura completa</button>
+      <button id="btnRegion" class="sec" disabled>Captura de región</button>
+    </div>
+    <div id="shots" class="gallery" style="margin-top:12px"><span class="empty">Aún no hay capturas.</span></div>
+  </section>
+
+  <section class="panel">
+    <h2>Grabaciones</h2>
+    <ul id="recs"><li class="empty">Aún no hay grabaciones.</li></ul>
+  </section>
+</main>
+
+<div id="overlay">
+  <div class="hint">Arrastra para seleccionar la región. Esc para cancelar.</div>
+  <div id="stage"><div id="sel"></div></div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const preview = $('preview'), statusEl = $('status'), timerEl = $('timer'), dot = $('dot');
+  const btn = { share: $('btnShare'), rec: $('btnRec'), pause: $('btnPause'), stop: $('btnStop'), shot: $('btnShot'), region: $('btnRegion') };
+
+  let display = null, mic = null, audioCtx = null, mixed = null;
+  let recorders = [], timerId = null, t0 = 0, elapsed = 0, paused = false;
+  let shotCount = 0;
+
+  const MIME = {
+    mp4: ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4;codecs=h264,aac', 'video/mp4'],
+    webm: ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9', 'video/webm']
+  };
+  const pickMime = kind => MIME[kind].find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || null;
+  const say = msg => statusEl.textContent = msg;
+  const stamp = () => new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+  const fmtTime = s => String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+
+  function download(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  /* ---------- Compartir pantalla ---------- */
+  btn.share.onclick = async () => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      say('Tu navegador no permite capturar pantalla. Usa Chrome, Edge o Firefox en escritorio.');
+      return;
+    }
+    try {
+      releaseDisplay();
+      display = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: +$('optFps').value },
+        audio: $('optSys').checked
+      });
+      preview.srcObject = display;
+      display.getVideoTracks()[0].addEventListener('ended', () => { if (recorders.length) stopRec(); releaseDisplay(); say('Se dejó de compartir la pantalla.'); });
+      btn.rec.disabled = false; btn.shot.disabled = false; btn.region.disabled = false;
+      const hasSys = display.getAudioTracks().length > 0;
+      say(hasSys || !$('optSys').checked ? 'Pantalla lista.' : 'Pantalla lista, pero no se compartió audio del sistema (marca "compartir audio" en el selector del navegador).');
+    } catch (e) {
+      say('No se pudo compartir la pantalla: ' + e.message);
+    }
+  };
+
+  function releaseDisplay() {
+    if (display) display.getTracks().forEach(t => t.stop());
+    display = null; preview.srcObject = null;
+    btn.rec.disabled = true; btn.shot.disabled = true; btn.region.disabled = true;
+  }
+
+  /* ---------- Audio mezclado ---------- */
+  async function buildAudioTrack() {
+    const sysTracks = display.getAudioTracks();
+    let micTracks = [];
+    if ($('optMic').checked) {
+      try {
+        mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        micTracks = mic.getAudioTracks();
+      } catch (e) { say('No se pudo usar el micrófono: ' + e.message); }
+    }
+    if (!sysTracks.length && !micTracks.length) return null;
+    if (sysTracks.length + micTracks.length === 1) return (sysTracks[0] || micTracks[0]);
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    mixed = audioCtx.createMediaStreamDestination();
+    if (sysTracks.length) audioCtx.createMediaStreamSource(new MediaStream(sysTracks)).connect(mixed);
+    if (micTracks.length) audioCtx.createMediaStreamSource(new MediaStream(micTracks)).connect(mixed);
+    return mixed.stream.getAudioTracks()[0];
+  }
+
+  /* ---------- Grabación ---------- */
+  btn.rec.onclick = async () => {
+    if (!display) return;
+    const want = $('optFmt').value === 'both' ? ['mp4', 'webm'] : [$('optFmt').value];
+    const jobs = [];
+    for (const kind of want) {
+      const mime = pickMime(kind);
+      if (!mime) { say('Tu navegador no puede grabar directamente en ' + kind.toUpperCase() + '.'); continue; }
+      jobs.push({ kind, mime });
+    }
+    if (!jobs.length) {
+      const fb = pickMime('webm');
+      if (!fb) return say('Este navegador no soporta MediaRecorder.');
+      jobs.push({ kind: 'webm', mime: fb });
+      say('MP4 no disponible en este navegador; se grabará en WebM.');
+    }
+
+    const audioTrack = await buildAudioTrack();
+    const tracks = [...display.getVideoTracks()];
+    if (audioTrack) tracks.push(audioTrack);
+    const stream = new MediaStream(tracks);
+
+    recorders = jobs.map(({ kind, mime }) => {
+      const chunks = [];
+      const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: +$('optQ').value, audioBitsPerSecond: 128000 });
+      rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+      rec.onstop = () => {
+        const blob = new Blob(chunks, { type: mime.split(';')[0] });
+        addRecording(blob, kind);
+      };
+      rec.start(1000);
+      return rec;
+    });
+
+    paused = false; elapsed = 0; t0 = performance.now();
+    timerId = setInterval(tick, 250);
+    dot.classList.add('on'); timerEl.classList.add('on');
+    btn.rec.disabled = true; btn.pause.disabled = false; btn.stop.disabled = false; btn.share.disabled = true;
+    btn.pause.textContent = 'Pausar';
+    say('Grabando' + (audioTrack ? ' con audio' : ' sin audio') + '...');
+  };
+
+  function tick() {
+    if (!paused) timerEl.textContent = fmtTime(elapsed + (performance.now() - t0) / 1000);
+  }
+
+  btn.pause.onclick = () => {
+    if (!recorders.length) return;
+    if (!paused) {
+      recorders.forEach(r => r.pause());
+      elapsed += (performance.now() - t0) / 1000; paused = true;
+      btn.pause.textContent = 'Reanudar'; dot.classList.remove('on'); say('En pausa.');
+    } else {
+      recorders.forEach(r => r.resume());
+      t0 = performance.now(); paused = false;
+      btn.pause.textContent = 'Pausar'; dot.classList.add('on'); say('Grabando...');
+    }
+  };
+
+  btn.stop.onclick = stopRec;
+
+  function stopRec() {
+    recorders.forEach(r => { if (r.state !== 'inactive') r.stop(); });
+    recorders = [];
+    clearInterval(timerId);
+    dot.classList.remove('on'); timerEl.classList.remove('on');
+    if (mic) { mic.getTracks().forEach(t => t.stop()); mic = null; }
+    if (audioCtx) { audioCtx.close(); audioCtx = null; }
+    btn.pause.disabled = true; btn.stop.disabled = true; btn.share.disabled = false;
+    btn.rec.disabled = !display;
+    say('Grabación terminada.');
+  }
+
+  function addRecording(blob, kind) {
+    const list = $('recs');
+    if (list.querySelector('.empty')) list.innerHTML = '';
+    const ext = kind === 'mp4' ? 'mp4' : 'webm';
+    const name = 'grabacion-' + stamp() + '.' + ext;
+    const url = URL.createObjectURL(blob);
+    const li = document.createElement('li');
+    li.className = 'item';
+    li.innerHTML = '<span class="name"></span><span style="color:var(--muted)"></span><a class="dl">Descargar</a>';
+    li.querySelector('.name').textContent = name;
+    li.children[1].textContent = (blob.size / 1048576).toFixed(1) + ' MB';
+    const a = li.querySelector('a');
+    a.href = url; a.download = name;
+    list.prepend(li);
+  }
+
+  /* ---------- Capturas ---------- */
+  function grabFrame() {
+    const w = preview.videoWidth, h = preview.videoHeight;
+    if (!w || !h) return null;
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    c.getContext('2d').drawImage(preview, 0, 0, w, h);
+    return c;
+  }
+
+  function saveCanvas(canvas, label) {
+    const fmt = $('imgFmt').value;
+    const mime = fmt === 'png' ? 'image/png' : 'image/jpeg';
+    canvas.toBlob(blob => {
+      if (!blob) return say('No se pudo generar la imagen.');
+      const name = label + '-' + stamp() + '-' + (++shotCount) + '.' + fmt;
+      const url = URL.createObjectURL(blob);
+      const g = $('shots');
+      if (g.querySelector('.empty')) g.innerHTML = '';
+      const d = document.createElement('div');
+      d.className = 'shot';
+      d.innerHTML = '<img alt=""><a class="dl">Descargar ' + fmt.toUpperCase() + '</a>';
+      d.querySelector('img').src = url;
+      const a = d.querySelector('a'); a.href = url; a.download = name;
+      g.prepend(d);
+      download(blob, name);
+      say('Captura guardada: ' + name);
+    }, mime, 0.92);
+  }
+
+  btn.shot.onclick = () => {
+    const c = grabFrame();
+    if (c) saveCanvas(c, 'captura');
+  };
+
+  /* ---------- Captura de región ---------- */
+  const overlay = $('overlay'), stage = $('stage'), sel = $('sel');
+  let snap = null, start = null;
+
+  btn.region.onclick = () => {
+    snap = grabFrame();
+    if (!snap) return;
+    const scale = Math.min((innerWidth * 0.96) / snap.width, (innerHeight * 0.88) / snap.height, 1);
+    const view = document.createElement('canvas');
+    view.width = snap.width; view.height = snap.height;
+    view.getContext('2d').drawImage(snap, 0, 0);
+    view.style.width = Math.round(snap.width * scale) + 'px';
+    view.style.height = Math.round(snap.height * scale) + 'px';
+    stage.querySelectorAll('canvas').forEach(c => c.remove());
+    stage.prepend(view);
+    sel.style.display = 'none';
+    overlay.classList.add('on');
+  };
+
+  function closeRegion() { overlay.classList.remove('on'); start = null; sel.style.display = 'none'; }
+
+  function relPos(e) {
+    const r = stage.getBoundingClientRect();
+    return { x: Math.min(Math.max(e.clientX - r.left, 0), r.width), y: Math.min(Math.max(e.clientY - r.top, 0), r.height) };
+  }
+
+  stage.addEventListener('pointerdown', e => {
+    start = relPos(e);
+    stage.setPointerCapture(e.pointerId);
+    Object.assign(sel.style, { display: 'block', left: start.x + 'px', top: start.y + 'px', width: '0px', height: '0px' });
+  });
+
+  stage.addEventListener('pointermove', e => {
+    if (!start) return;
+    const p = relPos(e);
+    Object.assign(sel.style, {
+      left: Math.min(start.x, p.x) + 'px', top: Math.min(start.y, p.y) + 'px',
+      width: Math.abs(p.x - start.x) + 'px', height: Math.abs(p.y - start.y) + 'px'
+    });
+  });
+
+  stage.addEventListener('pointerup', e => {
+    if (!start) return;
+    const p = relPos(e);
+    const r = stage.getBoundingClientRect();
+    const k = snap.width / r.width;
+    const x = Math.min(start.x, p.x) * k, y = Math.min(start.y, p.y) * k;
+    const w = Math.abs(p.x - start.x) * k, h = Math.abs(p.y - start.y) * k;
+    closeRegion();
+    if (w < 5 || h < 5) return say('Región demasiado pequeña.');
+    const out = document.createElement('canvas');
+    out.width = Math.round(w); out.height = Math.round(h);
+    out.getContext('2d').drawImage(snap, x, y, w, h, 0, 0, out.width, out.height);
+    saveCanvas(out, 'region');
+  });
+
+  addEventListener('keydown', e => { if (e.key === 'Escape' && overlay.classList.contains('on')) closeRegion(); });
+
+  if (!window.MediaRecorder) say('Este navegador no soporta grabación (MediaRecorder).');
+})();
+</script>
+</body>
+</html>
